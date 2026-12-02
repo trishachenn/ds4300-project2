@@ -1,0 +1,8 @@
+data/
+outputs/
+.git/
+.env
+config.env
+.venv/
+__pycache__/
+.DS_Store
