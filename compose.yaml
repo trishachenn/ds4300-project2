@@ -20,6 +20,11 @@ services:
       timeout: 5s
       retries: 20
 
+  floci:
+    image: floci/floci:latest
+    ports:
+      - "4566:4566"
+
   pipeline:
     build: .
     depends_on:
@@ -27,8 +32,16 @@ services:
         condition: service_healthy
       mongo:
         condition: service_healthy
+      floci:
+        condition: service_started
     env_file:
       - config.env
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_BUCKET_NAME: warehouse
     volumes:
       - ./data:/app/data
       - ./outputs:/app/outputs
