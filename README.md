@@ -276,3 +276,73 @@ An additional source-to-Silver check confirmed that dominant and prominent flag 
 The `scripts/clean.py` and `scripts/validate_silver.py` scripts are included in `scripts/run_pipeline.sh`.
 
 This allows the Silver transformation and validation processes to execute automatically after Bronze extraction and validation through Docker Compose.
+
+## Step 5: Integrate Datasets (Gold Layer)
+
+### Dataset Preparation
+
+The `scripts/integrate.py` script reads the three primary Silver Iceberg tables and prepares them for integration.
+
+Two WDI indicators were selected to answer the business questions:
+
+| Indicator | Indicator Code |
+|---|---|
+| GDP per capita (constant 2015 US$) | NY.GDP.PCAP.KD |
+| Individuals using the Internet (% of population) | IT.NET.USER.ZS |
+
+WDI was converted from wide format to long format by unpivoting annual columns into individual country-year records. The analysis was restricted to 1990–2023, corresponding to the available HDI year range.
+
+The indicators were then pivoted into separate GDP per capita and internet usage columns.
+
+| Transformation | Record Count |
+|---|---:|
+| Selected WDI indicator records | 532 |
+| WDI long-format records | 18,088 |
+| Integration-ready WDI records | 9,044 |
+| Records with available GDP per capita | 8,537 |
+| Records with available internet usage | 6,640 |
+| Records with both indicators available | 6,481 |
+
+Missing indicator values were retained as null values rather than replaced with zeros.
+
+### Integration Key Preparation
+
+HDI and REST Countries records with missing or nonstandard country codes were excluded from the integration-ready datasets but retained in the Silver layer.
+
+| Dataset | Original Records | Excluded Records | Prepared Records |
+|---|---:|---:|---:|
+| HDI | 6,604 | 664 | 5,940 |
+| REST Countries | 254 | 4 | 250 |
+
+The integration keys were validated to ensure uniqueness before joining the datasets.
+
+### Dataset Integration
+
+The three datasets were integrated using two inner joins:
+
+1. WDI and HDI were joined using normalized `country_code` and `year`.
+2. The resulting dataset was joined with REST Countries using normalized `country_code`.
+
+The final integrated dataset contains 5,940 country-year records representing 193 distinct countries and territories.
+
+### Unmatched Record Analysis
+
+Left anti-joins were performed in both directions to identify records that failed to match during each integration stage.
+
+**Join 1: WDI and HDI**
+
+| Metric | Record Count |
+|---|---:|
+| WDI input records | 9,044 |
+| HDI input records | 5,940 |
+| Unmatched WDI records | 3,104 |
+| Unmatched HDI records | 0 |
+| Matched records | 5,940 |
+
+Approximately 34.3% of prepared WDI records did not have corresponding HDI records.
+
+**Hypothesized reasons:**
+
+- WDI includes regional aggregates such as Africa Eastern and Southern (AFE), Africa Western and Central (AFW), Arab World (ARB), and the European Union (EUU).
+- WDI includes economic classifications such as high-income countries (HIC), low-income countries (LIC), and middle-income countries (MIC).
+- Some territories and smaller geographic

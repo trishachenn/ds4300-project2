@@ -29,3 +29,7 @@ echo "Silver transformation completed!"
 echo "Validating Silver Iceberg tables..."
 python -u scripts/validate_silver.py
 echo "Silver validation completed!"
+
+echo "Integrating Silver datasets into Gold Iceberg tables..."
+python -u scripts/integrate.py
+echo "Gold integration completed!"
