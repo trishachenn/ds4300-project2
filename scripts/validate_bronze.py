@@ -17,7 +17,10 @@ s3 = boto3.client(
 )
 
 bucket = os.environ["AWS_BUCKET_NAME"]
-date_loaded = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+date_loaded = os.getenv(
+    "DATE_LOADED",
+    datetime.now(timezone.utc).strftime("%Y-%m-%d")
+)
 
 # Connect to PostgreSQL
 conn = psycopg2.connect(

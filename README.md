@@ -1,6 +1,63 @@
 # ds4300-project2
 Development Economics ELT Pipeline using Docker, PostgreSQL, MongoDB, Spark, Iceberg, and AWS.
 
+## Step 1: Dataset Selection and Pipeline Planning
+
+### Dataset Selection
+
+Option 10 was selected for this project, combining the World Development Indicators (WDI) dataset and the REST Countries API. The Human Development Index (HDI) dataset was selected as the third publicly available dataset.
+
+The three datasets provide complementary information about economic development, human development, and geographic characteristics.
+
+| Dataset | Source | Format | Join Key |
+|---|---|---|---|
+| World Development Indicators (WDI) | World Bank | CSV | Country Code |
+| REST Countries | REST Countries API | JSON | codes.alpha_3 |
+| Human Development Index (HDI) | Our World in Data | CSV | Code |
+
+### Data Sources
+
+- WDI: https://databank.worldbank.org/data/download/WDI_CSV.zip
+- REST Countries: https://restcountries.com/
+- HDI: https://ourworldindata.org/grapher/human-development-index.csv
+
+### Dataset Integration
+
+The three datasets are integrated using three-character country codes. WDI and HDI also share a year attribute, allowing economic and human development indicators to be compared over time.
+
+REST Countries provides geographic information, including country names, regions, and subregions, which supports regional analysis.
+
+### Business Questions
+
+1. How does GDP per capita relate to the Human Development Index across different geographic regions, and which countries achieve relatively high HDI despite having lower GDP per capita?
+
+2. Which geographic regions have both low internet access and low Human Development Index scores?
+
+Both questions require information from all three datasets:
+
+- WDI provides economic indicators and internet usage statistics.
+- HDI provides human development scores.
+- REST Countries provides geographic classifications for regional comparisons.
+
+### Initial Pipeline Configuration
+
+| Component | Technology | Purpose |
+|---|---|---|
+| Container orchestration | Docker Compose | Automate pipeline execution |
+| Relational source database | PostgreSQL | Store WDI and HDI datasets |
+| Document source database | MongoDB | Store REST Countries JSON documents |
+| Object storage | Amazon S3 through Floci | Store Bronze data and Iceberg files |
+| Data processing | Apache Spark | Transform, clean, and integrate datasets |
+| Table format | Apache Iceberg | Store Silver and Gold tables |
+| Data catalog | AWS Glue | Register curated tables |
+| Query engine | Amazon Athena | Query curated datasets and answer business questions |
+
+### Pipeline Architecture
+
+Internet Data Sources → PostgreSQL and MongoDB → Bronze S3 → Spark Transformation → Silver Iceberg → Gold Iceberg → AWS Glue and Athena
+
+The pipeline is designed to execute automatically using Docker Compose. Source datasets are downloaded programmatically rather than committed to GitHub, allowing the project to be reproduced without including large data files in the repository.
+
 ## Step 2: Set Up the Source Systems
 
 ### Database Selection
@@ -97,3 +154,125 @@ Same-day repeatability was tested by comparing S3 object counts before and after
 ### Automation
 
 The extraction and validation scripts are included in `scripts/run_pipeline.sh`, allowing both operations to execute automatically through Docker Compose.
+
+## Step 4: Transform and Clean (Silver Layer)
+
+### Reading Bronze Data
+
+Apache Spark reads the three Bronze datasets directly from the S3 warehouse bucket. The extraction date is shared across pipeline scripts to ensure that each transformation uses the correct Bronze data.
+
+The `scripts/spark_config.py` script configures Spark, Apache Iceberg, and connectivity to S3 through Floci.
+
+### Explicit Data Schemas
+
+Explicit schemas are defined in `scripts/schemas.py` and applied when reading each dataset.
+
+- WDI: Country and indicator identifiers are stored as strings, while annual indicator values from 1960 through 2025 are stored as doubles.
+- REST Countries: Explicit schemas define strings, integers, long integers, doubles, booleans, nested structures, arrays, and maps.
+- HDI: Country identifiers and regions are stored as strings, years as integers, and HDI values as doubles.
+
+Explicit schemas provide consistent data types and avoid relying on automatic schema inference during pipeline execution.
+
+### Nested JSON Transformation
+
+The REST Countries dataset contains nested JSON structures, arrays, and maps.
+
+Nested scalar attributes are flattened into individual columns in the primary countries table. Arrays and maps are exploded into separate child tables to maintain one record per country in the primary table.
+
+Each child table retains the unique country identifier (`country_id`) and normalized country code.
+
+The transformation preserves all 254 primary country records.
+
+### Join Key Normalization
+
+Country codes are standardized across all three datasets by:
+
+- Removing leading and trailing whitespace.
+- Converting characters to uppercase.
+- Replacing empty strings with null values.
+- Identifying codes that do not follow the three-letter format.
+
+| Dataset | Total Records | Missing Codes | Nonstandard Codes | Valid Format |
+|---|---:|---:|---:|---:|
+| WDI | 398,468 | 0 | 0 | 398,468 |
+| REST Countries | 254 | 4 | 0 | 250 |
+| HDI | 6,604 | 340 | 324 | 5,940 |
+
+Missing and nonstandard country codes are retained in the Silver layer and will be accounted for during Gold integration.
+
+A valid three-letter format does not necessarily indicate a valid individual country. WDI also contains regional and economic aggregate codes.
+
+### Duplicate Handling
+
+Exact duplicate records are removed using Spark's `dropDuplicates()` operation. Conflicting expected unique keys are identified and flagged.
+
+The expected unique keys for the primary datasets are:
+
+| Dataset | Expected Unique Key |
+|---|---|
+| WDI | country_code, indicator_code |
+| REST Countries | country_id |
+| HDI | country_name, year |
+
+No duplicate records were removed from the three primary datasets.
+
+During the initial expanded transformation, 32 duplicate flattened flag color records were identified and removed.
+
+### Silver Iceberg Tables
+
+Cleaned datasets are written as Apache Iceberg tables in the `lakehouse.silver` namespace using Parquet storage.
+
+The Silver layer contains three primary tables and seventeen child tables.
+
+| Table | Record Count |
+|---|---:|
+| wdi | 398,468 |
+| countries | 254 |
+| hdi | 6,604 |
+| countries_capitals | 254 |
+| countries_languages | 425 |
+| countries_currencies | 272 |
+| countries_borders | 656 |
+| countries_timezones | 344 |
+| countries_continents | 257 |
+| countries_calling_codes | 254 |
+| countries_tlds | 283 |
+| countries_assets | 0 |
+| countries_driving_signs | 238 |
+| countries_flag_colors | 1,945 |
+| countries_leaders | 254 |
+| countries_alternate_names | 295 |
+| countries_native_names | 416 |
+| countries_translations | 6,548 |
+| countries_demonyms | 491 |
+| countries_gini | 735 |
+
+The assets table is intentionally empty because none of the 254 source country documents contain populated assets.
+
+### Silver Validation
+
+The `scripts/validate_silver.py` script independently reads the stored Iceberg tables and validates integration keys and parent-child relationships.
+
+The initial expanded Silver validation produced the following results:
+
+| Validation Check | Result |
+|---|---|
+| Primary Iceberg tables | 3 |
+| Child Iceberg tables | 17 |
+| Total Iceberg tables | 20 |
+| WDI duplicate integration key groups | 0 |
+| REST Countries duplicate integration key groups | 0 |
+| HDI duplicate integration key groups | 0 |
+| Missing unique country identifiers | 0 |
+| Orphan child records | 0 |
+| Iceberg record count validation | All PASS |
+
+Iceberg table persistence was verified by reading stored tables from an independent Spark session.
+
+An additional source-to-Silver check confirmed that dominant and prominent flag colors were correctly extracted from their original JSON structure.
+
+### Automation
+
+The `scripts/clean.py` and `scripts/validate_silver.py` scripts are included in `scripts/run_pipeline.sh`.
+
+This allows the Silver transformation and validation processes to execute automatically after Bronze extraction and validation through Docker Compose.

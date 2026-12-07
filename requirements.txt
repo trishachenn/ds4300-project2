@@ -3,3 +3,4 @@ pandas
 psycopg2-binary
 pymongo
 boto3
+pyspark==3.5.3

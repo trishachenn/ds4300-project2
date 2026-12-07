@@ -21,7 +21,10 @@ s3 = boto3.client(
 )
 
 # Extraction date
-date_loaded = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+date_loaded = os.getenv(
+    "DATE_LOADED",
+    datetime.now(timezone.utc).strftime("%Y-%m-%d")
+)
 
 # Wait for Floci to be ready
 for attempt in range(30):

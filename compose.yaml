@@ -42,6 +42,8 @@ services:
       AWS_DEFAULT_REGION: us-east-1
       AWS_ENDPOINT_URL: http://floci:4566
       AWS_BUCKET_NAME: warehouse
+      SPARK_LOCAL_IP: "127.0.0.1"
+      PYSPARK_PYTHON: python
     volumes:
       - ./data:/app/data
       - ./outputs:/app/outputs
