@@ -7,7 +7,7 @@ export DATE_LOADED=$(date -u +%Y-%m-%d)
 echo "Pipeline extraction date: $DATE_LOADED"
 
 echo "Preparing datasets..."
-python -u scripts/download_data.py
+python -u scripts/download_data.pydd
 echo "Dataset preparation completed!"
 
 echo "Loading source databases..."
@@ -41,6 +41,10 @@ echo "Pipeline validation completed!"
 echo "Tracing sample records..."
 python -u scripts/trace_records.py
 echo "Record tracing completed!"
+
+echo "Registering Gold tables in Glue and executing Athena queries..."
+python -u scripts/serve.py
+echo "Serving layer completed!"
 
 echo "=========================================="
 echo "ALL PIPELINE STEPS COMPLETED SUCCESSFULLY!"
