@@ -1,5 +1,46 @@
 # ds4300-project2
+
 Development Economics ELT Pipeline using Docker, PostgreSQL, MongoDB, Spark, Iceberg, and AWS.
+
+## Dataset Access and Reproducibility
+
+The original dataset snapshots are stored externally, following the instructor's approval on December 3, 2026. No personal API credentials are required when the supplied files are present.
+
+[Download the three datasets from OneDrive](https://northeastern-my.sharepoint.com/:f:/g/personal/chennuru_tr_northeastern_edu/IgDlx1KdCPNIRpw_IpRe82zJAfnMUGwQ3weyfJuhQoziKXI?e=RsmYht)
+
+Download and place the files in the `data/` directory at the repository root:
+
+```text
+ds4300-project2/
+├── data/
+│   ├── WDICSV.csv
+│   ├── countries.json
+│   └── hdi.csv
+├── scripts/
+├── sql/
+├── compose.yaml
+├── Dockerfile
+├── requirements.txt
+└── README.md
+```
+
+The original WDI ZIP archive is not required. The `data/` directory and personal configuration files are excluded from Git tracking.
+
+### Running the Pipeline
+
+With Docker Desktop running, execute the following command from the repository root after placing all three datasets in `data/`:
+
+```bash
+docker compose up
+```
+
+Docker Compose starts PostgreSQL, MongoDB, Floci, and the pipeline container. The pipeline prepares the datasets, bootstraps the source systems, extracts Bronze data, creates Silver and Gold Iceberg tables, and runs validation and record tracing.
+
+Internet access is required for Docker images and dependencies if they are not already cached.
+
+The supplied snapshots should be used together to reproduce the documented results. The download script retains optional download functionality for missing files, but REST Countries requires an API key if its snapshot is missing.
+
+Dataset preparation was successfully tested with an empty REST Countries API key. All three existing datasets were located without requiring additional downloads or personal credentials.
 
 ## Step 1: Dataset Selection and Pipeline Planning
 
@@ -54,9 +95,9 @@ Both questions require information from all three datasets:
 
 ### Pipeline Architecture
 
-Internet Data Sources → PostgreSQL and MongoDB → Bronze S3 → Spark Transformation → Silver Iceberg → Gold Iceberg → AWS Glue and Athena
+Provided Dataset Snapshots → PostgreSQL and MongoDB → Bronze S3 → Spark Transformation → Silver Iceberg → Gold Iceberg → AWS Glue and Athena
 
-The pipeline is designed to execute automatically using Docker Compose. Source datasets are downloaded programmatically rather than committed to GitHub, allowing the project to be reproduced without including large data files in the repository.
+The pipeline is designed to execute automatically using Docker Compose. Source dataset snapshots are provided through OneDrive rather than committed to GitHub, allowing the project to be reproduced without personal API credentials.
 
 ## Step 2: Set Up the Source Systems
 
@@ -64,24 +105,15 @@ The pipeline is designed to execute automatically using Docker Compose. Source d
 
 **World Development Indicators (WDI) — PostgreSQL**
 
-WDI was loaded into PostgreSQL because it contains
-structured tabular data with consistent columns.
-PostgreSQL supports efficient bulk loading of large
-CSV files using the COPY command.
+WDI was loaded into PostgreSQL because it contains structured tabular data with consistent columns. PostgreSQL supports efficient bulk loading of large CSV files using the COPY command.
 
 **REST Countries — MongoDB**
 
-REST Countries was loaded into MongoDB because the
-API returns semi-structured JSON documents containing
-nested objects and arrays. MongoDB allows us to
-preserve the original document structure.
+REST Countries was loaded into MongoDB because the API returns semi-structured JSON documents containing nested objects and arrays. MongoDB allows us to preserve the original document structure.
 
 **Human Development Index (HDI) — PostgreSQL**
 
-HDI was loaded into PostgreSQL because it contains
-structured tabular data organized by country and year.
-Reusing PostgreSQL avoids introducing an unnecessary
-additional database system.
+HDI was loaded into PostgreSQL because it contains structured tabular data organized by country and year. Reusing PostgreSQL avoids introducing an unnecessary additional database system.
 
 ### Baseline Counts
 
@@ -93,21 +125,15 @@ additional database system.
 
 ### Automated Source Setup
 
-Docker Compose automatically starts PostgreSQL,
-MongoDB, and the Python pipeline.
+Docker Compose automatically starts PostgreSQL, MongoDB, Floci, and the Python pipeline.
 
-The download_data.py script retrieves all three
-datasets from the internet.
+The `scripts/download_data.py` script reuses the supplied dataset snapshots when present and supports optional downloads for missing files.
 
-The bootstrap.py script loads the datasets into
-their respective source databases and records
-baseline counts in outputs/baseline_counts.json.
+The `scripts/bootstrap.py` script loads the datasets into their respective source databases and records baseline counts in `outputs/baseline_counts.json`.
 
-Existing source records are replaced during
-subsequent runs to prevent duplicate accumulation.
+Existing source records are replaced during subsequent runs to prevent duplicate accumulation.
 
-Downloaded datasets are excluded from GitHub
-using .gitignore.
+Downloaded datasets are excluded from GitHub using `.gitignore`.
 
 ## Step 3: Extract and Load (Bronze Layer)
 
@@ -345,4 +371,201 @@ Approximately 34.3% of prepared WDI records did not have corresponding HDI recor
 
 - WDI includes regional aggregates such as Africa Eastern and Southern (AFE), Africa Western and Central (AFW), Arab World (ARB), and the European Union (EUU).
 - WDI includes economic classifications such as high-income countries (HIC), low-income countries (LIC), and middle-income countries (MIC).
-- Some territories and smaller geographic
+- Some territories and smaller geographic entities may lack HDI coverage or use different classifications.
+
+**Join 2: WDI-HDI and REST Countries**
+
+| Metric | Record Count |
+|---|---:|
+| WDI-HDI input records | 5,940 |
+| REST Countries input records | 250 |
+| Unmatched WDI-HDI records | 0 |
+| Unmatched REST Countries records | 57 |
+| Final matched country-year records | 5,940 |
+
+Approximately 22.8% of prepared REST Countries records did not match the integrated WDI-HDI dataset.
+
+**Hypothesized reasons:**
+
+- REST Countries includes territories and dependencies that may not have independent economic and human development measurements.
+- The datasets have different geographic coverage and reporting requirements.
+- Some geographic entities may be represented differently across the original data sources.
+
+The WDI-HDI dataset contains country-year records, while REST Countries contains country-level records. Therefore, the input row counts are not directly additive.
+
+### Curated Gold Iceberg Tables
+
+Three curated Iceberg tables were created in the `lakehouse.gold` namespace.
+
+| Table | Record Count | Grain |
+|---|---:|---|
+| country_year_development | 5,940 | One record per country code and year |
+| gdp_hdi_analysis | 5,863 | One record per country code and year with non-null GDP, HDI, and region |
+| regional_internet_hdi | 170 | One record per geographic region and year |
+
+**country_year_development**
+
+The primary integrated table combines information from all three datasets, including:
+
+- Country code
+- Country name
+- Year
+- Region
+- Subregion
+- GDP per capita
+- Internet usage
+- Human Development Index
+
+Missing indicator values are retained to preserve the available information.
+
+**gdp_hdi_analysis**
+
+This table supports the first business question by retaining country-year records with available GDP per capita, HDI, and geographic region.
+
+**regional_internet_hdi**
+
+This table supports the second business question by calculating average internet usage, average HDI, and the number of distinct countries for each region and year.
+
+Only records with available internet usage, HDI, and region are included in the aggregation.
+
+Regional averages are calculated as unweighted averages across eligible countries rather than population-weighted averages.
+
+### Gold Validation
+
+All three Gold tables were independently read after being written to Iceberg.
+
+| Table | Expected Records | Actual Records | Status |
+|---|---:|---:|---|
+| country_year_development | 5,940 | 5,940 | PASS |
+| gdp_hdi_analysis | 5,863 | 5,863 | PASS |
+| regional_internet_hdi | 170 | 170 | PASS |
+
+### Automation
+
+The `scripts/integrate.py` script is included in `scripts/run_pipeline.sh`, allowing the Gold integration process to execute automatically after the Silver transformation and validation processes.
+
+## Step 6: Validate the Pipeline
+
+### Record Count Comparison
+
+The `scripts/validate.py` script compares Bronze manifest counts with stored Silver and Gold Iceberg table counts.
+
+Bronze manifest counts were independently validated against source database and raw S3 file counts in Step 3.
+
+**Bronze to Silver Comparison**
+
+| Dataset | Bronze Records | Silver Records | Difference |
+|---|---:|---:|---:|
+| WDI | 398,468 | 398,468 | 0 |
+| REST Countries | 254 | 254 | 0 |
+| HDI | 6,604 | 6,604 | 0 |
+
+No primary records were removed during cleaning. The transformation standardized data types, normalized country codes, and flattened nested structures without reducing the number of primary records.
+
+The seventeen REST Countries child tables contain additional records because nested arrays and maps were exploded into separate tables.
+
+**Gold Record Counts**
+
+| Table | Record Count |
+|---|---:|
+| country_year_development | 5,940 |
+| gdp_hdi_analysis | 5,863 |
+| regional_internet_hdi | 170 |
+
+The differences between Silver and Gold record counts are explained by the following transformations:
+
+- WDI was restricted to two relevant economic and development indicators.
+- Annual WDI columns were converted into country-year records.
+- HDI records with missing or nonstandard country codes were excluded from integration.
+- REST Countries records with missing country codes were excluded from integration.
+- Inner joins retained records that matched across all three datasets.
+- The GDP-HDI table excluded 77 integrated records that did not meet its non-null requirements.
+- The regional internet-HDI table aggregated eligible country-year records into 170 distinct region-year groups.
+
+Both Gold record count validation checks passed.
+
+### Curated Key Validation
+
+The validation script checks that each Gold table is nonempty, its composite keys are non-null, and no duplicate key groups exist.
+
+The composite keys correspond to the grain of each curated table. The December 8, 2026 end-to-end run produced the following results:
+
+| Table | Composite Key | Total Records | Distinct Keys | Null Keys | Duplicate Key Groups | Status |
+|---|---|---:|---:|---:|---:|---|
+| country_year_development | country_code, year | 5,940 | 5,940 | 0 | 0 | PASS |
+| gdp_hdi_analysis | country_code, year | 5,863 | 5,863 | 0 | 0 | PASS |
+| regional_internet_hdi | region, year | 170 | 170 | 0 | 0 | PASS |
+
+All three Gold tables passed key validation. The validation script raises an error if any table fails these checks.
+
+### Manual Record Tracing
+
+Three countries were selected for the year 2023 to represent different geographic regions:
+
+- Germany (DEU) — Europe
+- India (IND) — Asia
+- United States (USA) — Americas
+
+The original GDP per capita, internet usage, and HDI measurements were retrieved directly from PostgreSQL. Country names, country codes, and geographic regions were retrieved directly from MongoDB.
+
+The `scripts/trace_records.py` script retrieves the corresponding records from the Bronze, Silver, and Gold layers for manual comparison.
+
+| Country | Code | Year | GDP per capita (constant 2015 US$) | Internet Usage (%) | HDI | Region |
+|---|---|---:|---:|---:|---:|---|
+| Germany | DEU | 2023 | 44368.99200748806 | 92.4763763 | 0.959 | Europe |
+| India | IND | 2023 | 2229.71491223037 | 60.25230026 | 0.685 | Asia |
+| United States | USA | 2023 | 65667.28158046801 | 93.52559662 | 0.938 | Americas |
+
+All selected source, Bronze, Silver, and Gold values matched exactly during manual comparison.
+
+The Silver transformation standardizes column names and data types while preserving the original measurements. The Gold integration combines the measurements and geographic attributes into a single country-year record.
+
+Manual record tracing passed for all three selected country-year records.
+
+### End-to-End Automation
+
+The entire pipeline through Step 6 is configured to execute automatically through `scripts/run_pipeline.sh`.
+
+The execution order is:
+
+1. Prepare the source datasets.
+2. Bootstrap PostgreSQL and MongoDB.
+3. Extract source data into the Bronze layer.
+4. Validate Bronze record counts.
+5. Transform Bronze data into Silver Iceberg tables.
+6. Validate Silver Iceberg tables.
+7. Integrate the datasets into Gold Iceberg tables.
+8. Validate record counts and curated table keys.
+9. Trace sample records through the pipeline.
+
+A shared UTC extraction date is established at the beginning of each pipeline execution to ensure consistency across scripts.
+
+The shell script uses `set -e` to stop execution if any script fails.
+
+### Docker Compose Execution
+
+After placing the three datasets in the `data/` directory, the pipeline can be started using:
+
+```bash
+docker compose up
+```
+
+A successful execution should display:
+
+```text
+ALL PIPELINE STEPS COMPLETED SUCCESSFULLY!
+```
+
+The pipeline container should exit with code 0. PostgreSQL, MongoDB, and Floci may continue running until the services are stopped.
+
+The dataset preparation script was successfully tested without personal API credentials. On December 8, 2026, the end-to-end Docker Compose run through Step 6 reached the successful completion message, with Gold key validation and manual record tracing passing. The container exit code can be checked using `docker compose ps -a`. Step 7 (Glue and Athena) is not yet implemented.
+
+### Stopping the Pipeline
+
+To stop the running services, execute:
+
+```bash
+docker compose down
+```
+
+The original datasets remain available in the local `data/` directory for subsequent pipeline executions.

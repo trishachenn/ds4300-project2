@@ -37,17 +37,20 @@ def download_file(url, filename):
 
 
 # Dataset 1: World Development Indicators
-download_file(
-    "https://databank.worldbank.org/data/download/WDI_CSV.zip",
-    "wdi.zip"
-)
-
 if not (data / "WDICSV.csv").exists():
+
+    download_file(
+        "https://databank.worldbank.org/data/download/WDI_CSV.zip",
+        "wdi.zip"
+    )
 
     with zipfile.ZipFile(data / "wdi.zip") as file:
         file.extract("WDICSV.csv", data)
 
     print("World Bank CSV extracted")
+
+else:
+    print("WDICSV.csv already downloaded")
 
 
 # Dataset 2: REST Countries
@@ -57,7 +60,14 @@ if not path.exists():
 
     print("Downloading REST Countries...")
 
-    api_key = os.environ["REST_COUNTRIES_API_KEY"]
+    api_key = os.getenv("REST_COUNTRIES_API_KEY")
+
+    if not api_key:
+        raise RuntimeError(
+            "countries.json is missing. Download it from "
+            "the shared dataset folder linked in README.md "
+            "and place it in data/."
+        )
 
     url = "https://api.restcountries.com/countries/v5"
 

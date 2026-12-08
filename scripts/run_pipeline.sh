@@ -6,9 +6,9 @@ export DATE_LOADED=$(date -u +%Y-%m-%d)
 
 echo "Pipeline extraction date: $DATE_LOADED"
 
-echo "Downloading datasets..."
+echo "Preparing datasets..."
 python -u scripts/download_data.py
-echo "Dataset downloads completed!"
+echo "Dataset preparation completed!"
 
 echo "Loading source databases..."
 python -u scripts/bootstrap.py
@@ -33,3 +33,15 @@ echo "Silver validation completed!"
 echo "Integrating Silver datasets into Gold Iceberg tables..."
 python -u scripts/integrate.py
 echo "Gold integration completed!"
+
+echo "Validating the complete pipeline..."
+python -u scripts/validate.py
+echo "Pipeline validation completed!"
+
+echo "Tracing sample records..."
+python -u scripts/trace_records.py
+echo "Record tracing completed!"
+
+echo "=========================================="
+echo "ALL PIPELINE STEPS COMPLETED SUCCESSFULLY!"
+echo "=========================================="
