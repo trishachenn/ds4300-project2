@@ -35,7 +35,7 @@ when the supplied dataset files are present.
 ### Step 1: Download the datasets
 
 The original dataset snapshots are available in the following shared
-OneDrive folder:
+OneDrive folder (MUST USE NORTHEASTERN CREDENTIALS/LOGIN):
 
 [Download Project 2 Datasets](https://northeastern-my.sharepoint.com/:f:/g/personal/chennuru_tr_northeastern_edu/IgDlx1KdCPNIRpw_IpRe82zJAfnMUGwQ3weyfJuhQoziKXI?e=6NfSdT)
 
