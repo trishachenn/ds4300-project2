@@ -7,7 +7,7 @@ export DATE_LOADED=$(date -u +%Y-%m-%d)
 echo "Pipeline extraction date: $DATE_LOADED"
 
 echo "Preparing datasets..."
-python -u scripts/download_data.pydd
+python -u scripts/download_data.py
 echo "Dataset preparation completed!"
 
 echo "Loading source databases..."
