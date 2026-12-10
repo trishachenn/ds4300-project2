@@ -42,7 +42,7 @@ OneDrive folder (MUST USE NORTHEASTERN CREDENTIALS/LOGIN):
 Download the following three files:
 
 - WDICSV.csv
-- countries.json
+- countries.json --> this is the file/data that required an API key
 - hdi.csv
 
 Create a directory named `data` in the root of the repository and place
